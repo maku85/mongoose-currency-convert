@@ -1140,6 +1140,55 @@ describe('currencyConversionPlugin', () => {
       ).rejects.toThrow(/\$setOnInsert sets 'price' without 'currency'/);
     });
 
+    it('should clear the converted value when the amount is set to null', async () => {
+      const Doc = addPlugin(buildSchema());
+      const created = await new Doc({ price: 5, currency: 'USD' }).save();
+
+      await Doc.updateOne({ _id: created._id }, { $set: { price: null } });
+      const updated = await Doc.findById(created._id).lean() as AnyDoc;
+      expect(updated?.price).to.equal(null);
+      expect(updated?.result).to.be.undefined;
+    });
+
+    it('should clear the converted value when the currency is $unset', async () => {
+      const Doc = addPlugin(buildSchema());
+      const created = await new Doc({ price: 5, currency: 'USD' }).save();
+
+      await Doc.updateMany({}, { $unset: { currency: '' } });
+      const updated = await Doc.findById(created._id).lean() as AnyDoc;
+      expect(updated?.currency).to.be.undefined;
+      expect(updated?.result).to.be.undefined;
+    });
+
+    it('should clear the converted value when a parent of the source path is set to null', async () => {
+      const schema = new Schema({
+        price: { value: Number, currency: String },
+        priceConverted: { ...RESULT_FIELD },
+      });
+      schema.plugin(currencyConversionPlugin, {
+        fields: [
+          { sourcePath: 'price.value', currencyPath: 'price.currency', targetPath: 'priceConverted', toCurrency: 'EUR' },
+        ],
+        getRate: async () => 2,
+      });
+      const Doc = model(uniqueName(), schema);
+      const created = await new Doc({ price: { value: 5, currency: 'USD' } }).save();
+
+      await Doc.findOneAndUpdate({ _id: created._id }, { $set: { price: null } });
+      const updated = await Doc.findById(created._id).lean() as AnyDoc;
+      expect(updated?.priceConverted).to.be.undefined;
+    });
+
+    it('should clear the converted value on save when the amount is removed', async () => {
+      const Doc = addPlugin(buildSchema());
+      const doc = await new Doc({ price: 5, currency: 'USD' }).save();
+
+      doc.set('price', null);
+      await doc.save();
+      const saved = await Doc.findById(doc._id).lean() as AnyDoc;
+      expect(saved?.result?.amount).to.be.undefined;
+    });
+
     it('should allow updates that do not touch any source field', async () => {
       const Doc = addPlugin(buildSchema({ name: String }));
       const created = await new Doc({ price: 5, currency: 'USD' }).save();

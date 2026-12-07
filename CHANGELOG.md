@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **BREAKING:** update queries that set only some of a field's source paths (e.g. the amount without the currency, or without `datePath` when configured) now throw instead of silently leaving the converted value stale. Include all source paths, or pass `{ skipCurrencyConversion: true }`
+- **BREAKING:** removing the amount or currency (`null`, `$unset`, or a `null` parent object) now removes the converted value too, on both `save()` and update queries, instead of leaving it stale
 - Update middleware writes converted values into `$set` instead of the top level of the update
 - Update middleware no longer uses the `next()` callback (removed in Mongoose 9); errors are thrown instead ([883c6d2](https://github.com/maku85/mongoose-currency-convert/commit/883c6d2))
 - CI now tests against Mongoose 7, 8 and 9 on Node 22, 24 and 26

@@ -1,7 +1,13 @@
 import type { Schema, Document } from "mongoose";
 
 import type { CurrencyPluginOptions } from "./types";
-import { defaultRound, getNestedValue, isValidCurrencyCode, setNestedValue } from "./utils/helpers";
+import {
+  defaultRound,
+  getNestedValue,
+  getPathArray,
+  isValidCurrencyCode,
+  setNestedValue,
+} from "./utils/helpers";
 
 /**
  * Mongoose plugin that automatically converts currency fields on save and update operations.
@@ -369,6 +375,15 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
 
   schema.pre("save", async function (this: Document) {
     if (this.$locals.skipCurrencyConversion) return;
+    // A removed amount or currency makes the stored conversion stale: clear it.
+    for (const { sourcePath, currencyPath, targetPath } of fields) {
+      if (
+        (this.get(sourcePath) == null || this.get(currencyPath) == null) &&
+        this.get(`${targetPath}.amount`) != null
+      ) {
+        this.set(targetPath, undefined);
+      }
+    }
     const conversions = await applyCurrencyConversion(this as unknown as Record<string, unknown>);
     for (const [path, value] of conversions) {
       this.set(path, value);
@@ -389,8 +404,25 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
 
   // A partial update (e.g. amount without currency) cannot be converted without reading the
   // stored document, and would leave the converted value stale: reject it instead.
+  // True when the update sets the path, or one of its parents, to null.
+  function isClearedInUpdate(view: Record<string, unknown>, path: string): boolean {
+    let value: unknown = view;
+    for (const key of getPathArray(path)) {
+      if (value === null) return true;
+      if (typeof value !== "object") return false;
+      value = (value as Record<string, unknown>)[key];
+    }
+    return value === null;
+  }
+
+  const isFieldCleared = (view: Record<string, unknown>, field: (typeof fields)[number]) =>
+    isClearedInUpdate(view, field.sourcePath) || isClearedInUpdate(view, field.currencyPath);
+
   function assertCompleteUpdate(view: Record<string, unknown>, operator: string): void {
-    for (const { sourcePath, currencyPath, datePath, targetPath } of fields) {
+    for (const field of fields) {
+      const { sourcePath, currencyPath, datePath, targetPath } = field;
+      // Clearing the amount or currency needs no other path: the conversion is removed.
+      if (isFieldCleared(view, field)) continue;
       const paths = datePath ? [sourcePath, currencyPath, datePath] : [sourcePath, currencyPath];
       const present = paths.filter((p) => getNestedValue(view, p) !== undefined);
       if (present.length === 0 || present.length === paths.length) continue;
@@ -413,6 +445,10 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
     // Top-level non-operator keys are an implicit $set in Mongoose: read both together.
     const set = isObject(update.$set) ? update.$set : {};
     const setView = expandUpdatePaths({ ...update, ...set });
+    // $unset removes the value: treat it like setting it to null.
+    if (isObject(update.$unset)) {
+      for (const key of Object.keys(update.$unset)) setNestedValue(setView, key, null);
+    }
     assertCompleteUpdate(setView, "update");
     const insertView = isObject(update.$setOnInsert)
       ? expandUpdatePaths(update.$setOnInsert)
@@ -422,6 +458,13 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
     const conversions = await applyCurrencyConversion(setView);
     if (conversions.size > 0) {
       update.$set = { ...set, ...Object.fromEntries(conversions) };
+    }
+    const cleared = fields.filter((field) => isFieldCleared(setView, field));
+    if (cleared.length > 0) {
+      update.$unset = {
+        ...(isObject(update.$unset) ? update.$unset : {}),
+        ...Object.fromEntries(cleared.map(({ targetPath }) => [targetPath, ""])),
+      };
     }
 
     if (insertView && isObject(update.$setOnInsert)) {

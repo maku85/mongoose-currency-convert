@@ -302,6 +302,8 @@ await Product.updateOne({ _id: id }, { $set: { 'price.amount': 200 } }, { skipCu
 
 The same check applies to `$setOnInsert` on its own.
 
+Removing the amount or the currency (setting it, or a parent object, to `null`, or `$unset`-ing it) removes the converted value too, instead of leaving it stale. This needs no other path in the update, and also applies on `save()`.
+
 ## Currency code validation
 
 `isValidCurrencyCode` is exported as a standalone utility, useful for validating user input in forms or API handlers:
