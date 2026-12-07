@@ -4,9 +4,8 @@ Thank you for your interest in contributing! This document explains how to get s
 
 ## Prerequisites
 
-- Node.js ≥ 18
+- Node.js ≥ 22
 - pnpm
-- Docker (for running MongoDB in integration tests)
 
 ## Setup
 
@@ -16,11 +15,7 @@ cd mongoose-currency-convert
 pnpm install
 ```
 
-Start MongoDB for tests:
-
-```sh
-docker compose up -d
-```
+Tests start an in-memory MongoDB via `mongodb-memory-server`: no database to run yourself. The first run downloads the `mongod` binary.
 
 ## Development workflow
 
@@ -31,14 +26,14 @@ docker compose up -d
 
 2. **Make your changes** in `src/`. The main entry point is `src/index.ts`; types live in `src/types.ts`; utilities in `src/utils/`.
 
-3. **Add or update tests** in `test/plugin.spec.ts`. All changes must be covered.
+3. **Add or update tests** in `test/`. All changes must be covered.
 
-4. **Run the test suite** (requires Docker/MongoDB running):
+4. **Run the test suite**:
    ```sh
    pnpm test
    ```
 
-5. **Check coverage** (must stay above the thresholds in `package.json`):
+5. **Check coverage** (must stay above the thresholds in `vitest.config.ts`):
    ```sh
    pnpm coverage
    ```
@@ -54,7 +49,7 @@ docker compose up -d
    pnpm build
    ```
 
-8. **Commit** using [Conventional Commits](https://www.conventionalcommits.org/) — this is required for semantic-release to generate the changelog and bump the version automatically:
+8. **Commit** using [Conventional Commits](https://www.conventionalcommits.org/), and add an entry to `CHANGELOG.md` for user-visible changes (it is maintained by hand):
 
    | Prefix | When to use |
    |--------|-------------|
@@ -76,16 +71,19 @@ docker compose up -d
 src/
   index.ts          # Plugin entry point and Mongoose middleware
   types.ts          # Exported TypeScript interfaces
+  validate.ts       # isValidCurrencyCode entry point
   utils/
     helpers.ts      # ISO 4217 list, path helpers, rounding
     cache.ts        # Built-in SimpleCache implementation
 test/
-  plugin.spec.ts    # Integration tests (Mocha + Chai + real MongoDB)
+  plugin.spec.ts    # Integration tests (Vitest + mongodb-memory-server)
+  helpers.spec.ts   # Unit tests for path helpers and validation
+  cache.spec.ts     # Unit tests for SimpleCache
 ```
 
 ## Writing tests
 
-Tests run against a real MongoDB instance (not mocked). Use the existing helpers at the top of `plugin.spec.ts` to connect and register models. Each test should:
+Tests run against a real (in-memory) MongoDB instance, not mocks. Use the existing helpers at the top of `plugin.spec.ts` (`buildSchema`, `addPlugin`) to register models. Each test should:
 - Use a fresh model/schema to avoid state leakage between tests.
 - Assert on the actual saved document retrieved from the database.
 

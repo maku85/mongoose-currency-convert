@@ -19,7 +19,9 @@ A lightweight Mongoose plugin for automatic currency conversion at save and upda
 - **Error handling and rollback** on conversion failure (`onError`, `rollbackOnError`)
 - **Success callback** for audit logging and monitoring (`onSuccess`)
 - **Rate bounds validation** to reject out-of-range rates from the provider
+- **Stale-value protection** — update queries that would leave a converted value out of date are rejected
 - **Per-operation skip** via `$locals` or query option
+- **Pluggable logger** for the plugin's warnings and errors
 - **Full ISO 4217 currency code validation** (170+ codes), with public `isValidCurrencyCode` utility
 - **ESM and CommonJS** compatible, fully typed
 
@@ -80,11 +82,11 @@ Currency conversion is applied automatically for:
 | Operation | Notes |
 |-----------|-------|
 | `save` | Applies on initial insert and subsequent saves |
-| `updateOne` | Handles both `$set` and plain update objects |
+| `updateOne` | Handles `$set`, plain update objects and dotted keys |
 | `updateMany` | Same behaviour as `updateOne` |
-| `findOneAndUpdate` | Handles both `$set` and plain update objects |
+| `findOneAndUpdate` | Same behaviour as `updateOne` |
 
-`$setOnInsert` fields inside upsert operations are also converted.
+`$setOnInsert` fields inside upsert operations are also converted. Update queries must include all of a field's source paths: see [Update queries](#update-queries).
 
 ## Plugin options
 
@@ -117,7 +119,7 @@ The target path must point to a schema object with `amount`, `currency`, and `da
 | `cache` | `CurrencyRateCache<number>` | — | Cache for exchange rates |
 | `allowedCurrencyCodes` | `string[]` | Full ISO 4217 list | Restrict accepted currency codes |
 | `fallbackRate` | `number` (≥ 0) | — | Rate to use when `getRate` throws or returns an invalid value |
-| `onError` | `(ctx: CurrencyPluginErrorContext) => void` | `console.error` | Called on rate fetch failure |
+| `onError` | `(ctx: CurrencyPluginErrorContext) => void` | `logger.error` | Called on rate fetch failure |
 | `onSuccess` | `(ctx: CurrencyPluginSuccessContext) => void` | — | Called after each successful conversion |
 | `rollbackOnError` | `boolean` | `false` | If `true`, clears already-converted fields when a field fails |
 | `dateTransform` | `(date: Date) => Date` | — | Transform the conversion date before passing it to `getRate` |
@@ -290,11 +292,16 @@ On `updateOne`, `updateMany` and `findOneAndUpdate` the plugin reads source fiel
 The plugin converts only from values present in the update itself and never reads the stored document. An update that sets some of a field's source paths (`sourcePath`, `currencyPath`, and `datePath` when configured) but not all of them is **rejected with an error**, because the converted value would otherwise go stale:
 
 ```ts
-// ✗ throws: sets 'price.amount' without 'price.currency'
+// With the Quick start config (sourcePath, currencyPath and datePath under 'price'):
+
+// ✗ throws: sets 'price.amount' without 'price.currency', 'price.date'
 await Product.updateOne({ _id: id }, { $set: { 'price.amount': 200 } });
 
 // ✓ converted
-await Product.updateOne({ _id: id }, { $set: { 'price.amount': 200, 'price.currency': 'USD' } });
+await Product.updateOne(
+  { _id: id },
+  { $set: { 'price.amount': 200, 'price.currency': 'USD', 'price.date': new Date() } },
+);
 
 // ✓ allowed, not converted: you take responsibility for the converted field
 await Product.updateOne({ _id: id }, { $set: { 'price.amount': 200 } }, { skipCurrencyConversion: true });
@@ -333,6 +340,7 @@ import type {
   CurrencyPluginErrorContext,
   CurrencyPluginSuccessContext,
   CurrencyRateCache,
+  CurrencyPluginLogger,
   GetRateFn,
 } from 'mongoose-currency-convert/types';
 ```
@@ -374,7 +382,7 @@ export function createMyProvider(): GetRateFn {
 
 ## Upgrading from 0.x
 
-1.0.0 has two breaking changes, both in how stale converted values are handled:
+1.0.0 has three breaking changes, all in how update queries avoid stale converted values:
 
 - **Partial updates throw.** An update query that sets some of a field's source paths but not all of them (e.g. the amount without the currency, or without `datePath` when configured) is rejected. Include all source paths in the update, or pass `{ skipCurrencyConversion: true }` to update without converting.
 - **Operators that compute a source value throw.** `$inc`, `$mul`, `$min`, `$max`, `$rename` and `$currentDate` on a source path are rejected. Use `$set`, or pass `{ skipCurrencyConversion: true }`.
@@ -392,15 +400,17 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 Releases are cut manually using the `scripts/release.sh` script, which runs typecheck, tests, and build before bumping the version, pushing the tag, and publishing to npm.
 
 ```bash
-# patch release  (0.2.4 → 0.2.5)
+# patch release  (1.0.0 → 1.0.1)
 pnpm release
 
-# minor release  (0.2.4 → 0.3.0)
+# minor release  (1.0.0 → 1.1.0)
 pnpm release:minor
 
-# major release  (0.2.4 → 1.0.0)
+# major release  (1.0.0 → 2.0.0)
 pnpm release:major
 ```
+
+`CHANGELOG.md` is maintained by hand: move the entries to a new version heading before releasing.
 
 Each command runs the following steps in order:
 
