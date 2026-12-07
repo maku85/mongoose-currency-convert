@@ -1,6 +1,6 @@
 {
   "name": "mongoose-currency-convert",
-  "version": "0.2.5",
+  "version": "1.0.0",
   "description": "Mongoose plugin that converts currency amounts on save and update, with pluggable exchange-rate providers, caching and stale-value protection. Supports Mongoose 7, 8 and 9.",
   "keywords": [
     "mongoose",
