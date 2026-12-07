@@ -418,18 +418,47 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
   const isFieldCleared = (view: Record<string, unknown>, field: (typeof fields)[number]) =>
     isClearedInUpdate(view, field.sourcePath) || isClearedInUpdate(view, field.currencyPath);
 
+  const sourcePathsOf = ({ sourcePath, currencyPath, datePath }: (typeof fields)[number]) =>
+    datePath ? [sourcePath, currencyPath, datePath] : [sourcePath, currencyPath];
+
   function assertCompleteUpdate(view: Record<string, unknown>, operator: string): void {
     for (const field of fields) {
-      const { sourcePath, currencyPath, datePath, targetPath } = field;
+      const { targetPath } = field;
       // Clearing the amount or currency needs no other path: the conversion is removed.
       if (isFieldCleared(view, field)) continue;
-      const paths = datePath ? [sourcePath, currencyPath, datePath] : [sourcePath, currencyPath];
+      const paths = sourcePathsOf(field);
       const present = paths.filter((p) => getNestedValue(view, p) !== undefined);
       if (present.length === 0 || present.length === paths.length) continue;
       const missing = paths.filter((p) => !present.includes(p));
       throw new Error(
         `[mongoose-currency-convert] ${operator} sets '${present.join("', '")}' without '${missing.join("', '")}', so '${targetPath}' cannot be converted. Include all of them in the update, or pass { skipCurrencyConversion: true } to skip conversion.`,
       );
+    }
+  }
+
+  // Operators that change a value without giving it to us: the result cannot be converted.
+  const UNCONVERTIBLE_OPERATORS = ["$inc", "$mul", "$min", "$max", "$rename", "$currentDate"];
+
+  const pathsOverlap = (a: string, b: string) =>
+    a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+
+  function assertNoUnconvertibleOperators(update: Record<string, unknown>): void {
+    for (const operator of UNCONVERTIBLE_OPERATORS) {
+      const operand = update[operator];
+      if (!isObject(operand)) continue;
+      // $rename also writes to its target names.
+      const paths =
+        operator === "$rename"
+          ? [...Object.keys(operand), ...Object.values(operand).map(String)]
+          : Object.keys(operand);
+      for (const field of fields) {
+        const sources = sourcePathsOf(field);
+        const hit = paths.find((p) => sources.some((src) => pathsOverlap(p, src)));
+        if (hit === undefined) continue;
+        throw new Error(
+          `[mongoose-currency-convert] ${operator} on '${hit}' cannot be converted, so '${field.targetPath}' would become stale. Use $set with all source paths, or pass { skipCurrencyConversion: true } to skip conversion.`,
+        );
+      }
     }
   }
 
@@ -443,6 +472,7 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
     if (!isObject(update) || Array.isArray(update)) return;
 
     // Top-level non-operator keys are an implicit $set in Mongoose: read both together.
+    assertNoUnconvertibleOperators(update);
     const set = isObject(update.$set) ? update.$set : {};
     const setView = expandUpdatePaths({ ...update, ...set });
     // $unset removes the value: treat it like setting it to null.

@@ -302,6 +302,8 @@ await Product.updateOne({ _id: id }, { $set: { 'price.amount': 200 } }, { skipCu
 
 The same check applies to `$setOnInsert` on its own.
 
+Updates using `$inc`, `$mul`, `$min`, `$max`, `$rename` or `$currentDate` on a source path are rejected for the same reason: the resulting value is computed by MongoDB and cannot be converted.
+
 Removing the amount or the currency (setting it, or a parent object, to `null`, or `$unset`-ing it) removes the converted value too, instead of leaving it stale. This needs no other path in the update, and also applies on `save()`.
 
 ## Currency code validation
@@ -360,7 +362,7 @@ export function createMyProvider(): GetRateFn {
 
 ## Limitations
 
-- Only `$set`, plain update objects and `$setOnInsert` are converted in update operations. Other MongoDB operators (`$inc`, `$mul`, `$push`, etc.) are not converted: an `$inc` on the amount leaves the converted value unchanged.
+- Only `$set`, plain update objects and `$setOnInsert` are converted in update operations. `$inc`, `$mul`, `$min`, `$max`, `$rename` and `$currentDate` on a source path are rejected with an error (pass `{ skipCurrencyConversion: true }` to allow them without converting). Other operators are ignored.
 - Aggregation pipeline updates (an array of stages) are ignored.
 - Deep array update paths (e.g. `items.$.price`) may require manual handling.
 
@@ -375,6 +377,7 @@ export function createMyProvider(): GetRateFn {
 1.0.0 has two breaking changes, both in how stale converted values are handled:
 
 - **Partial updates throw.** An update query that sets some of a field's source paths but not all of them (e.g. the amount without the currency, or without `datePath` when configured) is rejected. Include all source paths in the update, or pass `{ skipCurrencyConversion: true }` to update without converting.
+- **Operators that compute a source value throw.** `$inc`, `$mul`, `$min`, `$max`, `$rename` and `$currentDate` on a source path are rejected. Use `$set`, or pass `{ skipCurrencyConversion: true }`.
 - **Removed sources clear the conversion.** Setting the amount or currency to `null` (or `$unset`-ing it) now removes the converted value, on `save()` and on update queries.
 
 See [Update queries](#update-queries) for details.

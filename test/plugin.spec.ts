@@ -1189,6 +1189,58 @@ describe('currencyConversionPlugin', () => {
       expect(saved?.result?.amount).to.be.undefined;
     });
 
+    it('should reject $inc on the amount', async () => {
+      const Doc = addPlugin(buildSchema());
+      const created = await new Doc({ price: 5, currency: 'USD' }).save();
+
+      await expect(
+        Doc.updateOne({ _id: created._id }, { $inc: { price: 1 } }),
+      ).rejects.toThrow(/\$inc on 'price' cannot be converted/);
+      const unchanged = await Doc.findById(created._id).lean() as AnyDoc;
+      expect(unchanged?.price).to.equal(5);
+    });
+
+    it('should reject $rename onto a source path', async () => {
+      const Doc = addPlugin(buildSchema({ oldCurrency: String }));
+      await new Doc({ price: 5, currency: 'USD' }).save();
+
+      await expect(
+        Doc.updateMany({}, { $rename: { oldCurrency: 'currency' } }),
+      ).rejects.toThrow(/\$rename on 'currency'/);
+    });
+
+    it('should reject $currentDate on the datePath', async () => {
+      const Doc = addPlugin(buildSchema({ txDate: Date }), {
+        fields: [
+          { sourcePath: 'price', currencyPath: 'currency', datePath: 'txDate', targetPath: 'result', toCurrency: 'EUR' },
+        ],
+      });
+      await new Doc({ price: 5, currency: 'USD', txDate: new Date('2025-01-01') }).save();
+
+      await expect(
+        Doc.findOneAndUpdate({}, { $currentDate: { txDate: true } }),
+      ).rejects.toThrow(/\$currentDate on 'txDate'/);
+    });
+
+    it('should allow $inc on fields that are not source paths', async () => {
+      const Doc = addPlugin(buildSchema({ views: Number }));
+      const created = await new Doc({ price: 5, currency: 'USD', views: 0 }).save();
+
+      await Doc.updateOne({ _id: created._id }, { $inc: { views: 1 } });
+      const updated = await Doc.findById(created._id).lean() as AnyDoc;
+      expect(updated?.views).to.equal(1);
+      expect(updated?.result.amount).to.equal(10);
+    });
+
+    it('should allow $inc on the amount when skipCurrencyConversion is true', async () => {
+      const Doc = addPlugin(buildSchema());
+      const created = await new Doc({ price: 5, currency: 'USD' }).save();
+
+      await Doc.updateOne({ _id: created._id }, { $inc: { price: 1 } }, { skipCurrencyConversion: true } as never);
+      const updated = await Doc.findById(created._id).lean() as AnyDoc;
+      expect(updated?.price).to.equal(6);
+    });
+
     it('should allow updates that do not touch any source field', async () => {
       const Doc = addPlugin(buildSchema({ name: String }));
       const created = await new Doc({ price: 5, currency: 'USD' }).save();
