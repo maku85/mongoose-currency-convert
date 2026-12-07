@@ -360,14 +360,24 @@ export function createMyProvider(): GetRateFn {
 
 ## Limitations
 
-- Only `$set` and plain update objects are converted in update operations. Other MongoDB operators (`$inc`, `$push`, etc.) are not automatically converted.
+- Only `$set`, plain update objects and `$setOnInsert` are converted in update operations. Other MongoDB operators (`$inc`, `$mul`, `$push`, etc.) are not converted: an `$inc` on the amount leaves the converted value unchanged.
+- Aggregation pipeline updates (an array of stages) are ignored.
 - Deep array update paths (e.g. `items.$.price`) may require manual handling.
 
 ## Compatibility
 
-- Node.js ≥ 18
-- Mongoose ≥ 7
+- Node.js ≥ 22 (tested on 22, 24 and 26)
+- Mongoose 7, 8 and 9
 - TypeScript ≥ 5 (optional)
+
+## Upgrading from 0.x
+
+1.0.0 has two breaking changes, both in how stale converted values are handled:
+
+- **Partial updates throw.** An update query that sets some of a field's source paths but not all of them (e.g. the amount without the currency, or without `datePath` when configured) is rejected. Include all source paths in the update, or pass `{ skipCurrencyConversion: true }` to update without converting.
+- **Removed sources clear the conversion.** Setting the amount or currency to `null` (or `$unset`-ing it) now removes the converted value, on `save()` and on update queries.
+
+See [Update queries](#update-queries) for details.
 
 ## Contributing
 
