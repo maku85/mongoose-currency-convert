@@ -912,7 +912,7 @@ describe('currencyConversionPlugin', () => {
       const updated = await Doc.findOneAndUpdate(
         { _id: created._id },
         { $set: { price: 15, currency: 'USD' } },
-        { new: true },
+        { returnDocument: 'after' },
       );
 
       expect((updated as AnyDoc)?.result.amount).to.equal(30);

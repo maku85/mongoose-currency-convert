@@ -365,38 +365,31 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
     }
   });
 
-  async function handleUpdateMiddleware(
-    this: import("mongoose").Query<unknown, unknown>,
-    next: (err?: Error) => void,
-  ) {
+  // No `next` callback: Mongoose 9 removed it from pre middleware; async throw works on 7–9.
+  async function handleUpdateMiddleware(this: import("mongoose").Query<unknown, unknown>) {
     const queryOptions = this.getOptions() as Record<string, unknown>;
-    if (queryOptions.skipCurrencyConversion) return next();
+    if (queryOptions.skipCurrencyConversion) return;
 
     const update = this.getUpdate();
-    if (!update) return next();
+    if (!update) return;
 
     const updateAny = update as Record<string, unknown>;
     let doc: Record<string, unknown>;
-    try {
-      if (typeof updateAny.$set === "object" && updateAny.$set !== null) {
-        doc = { ...updateAny.$set };
-        await applyCurrencyConversion(doc);
-        updateAny.$set = doc;
-      } else {
-        doc = { ...updateAny };
-        await applyCurrencyConversion(doc);
-        Object.assign(updateAny, doc);
-      }
-
-      if (typeof updateAny.$setOnInsert === "object" && updateAny.$setOnInsert !== null) {
-        const insertDoc = { ...updateAny.$setOnInsert } as Record<string, unknown>;
-        await applyCurrencyConversion(insertDoc);
-        updateAny.$setOnInsert = insertDoc;
-      }
-    } catch (err) {
-      return next(err instanceof Error ? err : new Error(String(err)));
+    if (typeof updateAny.$set === "object" && updateAny.$set !== null) {
+      doc = { ...updateAny.$set };
+      await applyCurrencyConversion(doc);
+      updateAny.$set = doc;
+    } else {
+      doc = { ...updateAny };
+      await applyCurrencyConversion(doc);
+      Object.assign(updateAny, doc);
     }
-    next();
+
+    if (typeof updateAny.$setOnInsert === "object" && updateAny.$setOnInsert !== null) {
+      const insertDoc = { ...updateAny.$setOnInsert } as Record<string, unknown>;
+      await applyCurrencyConversion(insertDoc);
+      updateAny.$setOnInsert = insertDoc;
+    }
   }
 
   schema.pre("findOneAndUpdate", handleUpdateMiddleware);

@@ -64,14 +64,14 @@
     "coverage": "vitest run --coverage"
   },
   "peerDependencies": {
-    "mongoose": ">=7.0.0 <9.0.0"
+    "mongoose": ">=7.0.0 <10.0.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.14",
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "^4.1.5",
     "mongodb-memory-server": "^11.1.0",
-    "mongoose": "^8.23.1",
+    "mongoose": "^9.13.2",
     "tsup": "^8.5.1",
     "typescript": "^6.0.3",
     "vitest": "^4.1.5"
