@@ -67,14 +67,14 @@
     "mongoose": ">=7.0.0 <10.0.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.4.14",
-    "@types/node": "^22.0.0",
-    "@vitest/coverage-v8": "^4.1.5",
-    "mongodb-memory-server": "^11.1.0",
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^22.20.7",
+    "@vitest/coverage-v8": "^4.1.12",
+    "mongodb-memory-server": "^11.4.0",
     "mongoose": "^9.13.2",
-    "tsup": "^8.5.1",
+    "tsup": "^9.0.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.5"
+    "vitest": "^4.1.12"
   },
   "engines": {
     "node": ">=22.0.0"
