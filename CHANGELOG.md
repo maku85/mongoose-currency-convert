@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mongoose-currency-convert/types` subpath export pointed to a file missing from the published package; type imports from it now resolve
 - Update queries with dotted keys in `$set` (e.g. `'price.amount'`) were silently not converted
 - Update queries mixing top-level fields and `$set` were not converted
 

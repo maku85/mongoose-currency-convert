@@ -5,6 +5,7 @@ export default defineConfig({
     index: 'src/index.ts',
     'utils/cache': 'src/utils/cache.ts',
     validate: 'src/validate.ts',
+    types: 'src/types.ts',
   },
   format: ['esm', 'cjs'],
   dts: true,
