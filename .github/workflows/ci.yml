@@ -48,3 +48,13 @@ jobs:
       - name: Coverage
         if: matrix.node-version == 24 && matrix.mongoose == 9
         run: pnpm coverage
+
+  # Single required check for branch protection: stays valid when the matrix changes.
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every matrix job to pass
+        run: test "${{ needs.test.result }}" = "success"
