@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Mongoose 9 support: peer dependency widened to `>=7.0.0 <10.0.0` ([883c6d2](https://github.com/maku85/mongoose-currency-convert/commit/883c6d2))
+
+### Changed
+
+- Update middleware no longer uses the `next()` callback (removed in Mongoose 9); errors are thrown instead ([883c6d2](https://github.com/maku85/mongoose-currency-convert/commit/883c6d2))
+- CI now tests against Mongoose 7, 8 and 9
+
 ## [0.2.5] - 2026-05-07
 
 ### Fixed
