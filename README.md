@@ -287,7 +287,20 @@ await Product.updateOne(
 
 On `updateOne`, `updateMany` and `findOneAndUpdate` the plugin reads source fields from `$set` and from top-level fields (an implicit `$set`), with nested or dotted keys (`'price.amount'`), and writes the result into `$set`. `$setOnInsert` is converted separately on upserts.
 
-Conversion only uses values present in the update itself: if an update changes the amount but not the currency, the plugin does not read the stored document and the converted field is left unchanged. Include all source fields in the update to keep it in sync.
+The plugin converts only from values present in the update itself and never reads the stored document. An update that sets some of a field's source paths (`sourcePath`, `currencyPath`, and `datePath` when configured) but not all of them is **rejected with an error**, because the converted value would otherwise go stale:
+
+```ts
+// ✗ throws: sets 'price.amount' without 'price.currency'
+await Product.updateOne({ _id: id }, { $set: { 'price.amount': 200 } });
+
+// ✓ converted
+await Product.updateOne({ _id: id }, { $set: { 'price.amount': 200, 'price.currency': 'USD' } });
+
+// ✓ allowed, not converted: you take responsibility for the converted field
+await Product.updateOne({ _id: id }, { $set: { 'price.amount': 200 } }, { skipCurrencyConversion: true });
+```
+
+The same check applies to `$setOnInsert` on its own.
 
 ## Currency code validation
 

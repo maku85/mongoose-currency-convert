@@ -387,6 +387,20 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
     return expanded;
   }
 
+  // A partial update (e.g. amount without currency) cannot be converted without reading the
+  // stored document, and would leave the converted value stale: reject it instead.
+  function assertCompleteUpdate(view: Record<string, unknown>, operator: string): void {
+    for (const { sourcePath, currencyPath, datePath, targetPath } of fields) {
+      const paths = datePath ? [sourcePath, currencyPath, datePath] : [sourcePath, currencyPath];
+      const present = paths.filter((p) => getNestedValue(view, p) !== undefined);
+      if (present.length === 0 || present.length === paths.length) continue;
+      const missing = paths.filter((p) => !present.includes(p));
+      throw new Error(
+        `[mongoose-currency-convert] ${operator} sets '${present.join("', '")}' without '${missing.join("', '")}', so '${targetPath}' cannot be converted. Include all of them in the update, or pass { skipCurrencyConversion: true } to skip conversion.`,
+      );
+    }
+  }
+
   // No `next` callback: Mongoose 9 removed it from pre middleware; async throw works on 7–9.
   async function handleUpdateMiddleware(this: import("mongoose").Query<unknown, unknown>) {
     const queryOptions = this.getOptions() as Record<string, unknown>;
@@ -398,15 +412,20 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
 
     // Top-level non-operator keys are an implicit $set in Mongoose: read both together.
     const set = isObject(update.$set) ? update.$set : {};
-    const conversions = await applyCurrencyConversion(expandUpdatePaths({ ...update, ...set }));
+    const setView = expandUpdatePaths({ ...update, ...set });
+    assertCompleteUpdate(setView, "update");
+    const insertView = isObject(update.$setOnInsert)
+      ? expandUpdatePaths(update.$setOnInsert)
+      : undefined;
+    if (insertView) assertCompleteUpdate(insertView, "$setOnInsert");
+
+    const conversions = await applyCurrencyConversion(setView);
     if (conversions.size > 0) {
       update.$set = { ...set, ...Object.fromEntries(conversions) };
     }
 
-    if (isObject(update.$setOnInsert)) {
-      const insertConversions = await applyCurrencyConversion(
-        expandUpdatePaths(update.$setOnInsert),
-      );
+    if (insertView && isObject(update.$setOnInsert)) {
+      const insertConversions = await applyCurrencyConversion(insertView);
       Object.assign(update.$setOnInsert, Object.fromEntries(insertConversions));
     }
   }

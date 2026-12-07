@@ -1097,6 +1097,73 @@ describe('currencyConversionPlugin', () => {
     });
   });
 
+  // ── partial updates ──────────────────────────────────────────────────────
+
+  describe('partial updates', () => {
+    it('should reject updateOne that sets the amount without the currency', async () => {
+      const Doc = addPlugin(buildSchema());
+      const created = await new Doc({ price: 5, currency: 'USD' }).save();
+
+      await expect(
+        Doc.updateOne({ _id: created._id }, { $set: { price: 50 } }),
+      ).rejects.toThrow(/sets 'price' without 'currency'/);
+      const unchanged = await Doc.findById(created._id).lean() as AnyDoc;
+      expect(unchanged?.price).to.equal(5);
+      expect(unchanged?.result.amount).to.equal(10);
+    });
+
+    it('should reject a top-level currency-only update on updateMany', async () => {
+      const Doc = addPlugin(buildSchema());
+      await new Doc({ price: 5, currency: 'USD' }).save();
+
+      await expect(Doc.updateMany({}, { currency: 'GBP' })).rejects.toThrow(/without 'price'/);
+    });
+
+    it('should reject findOneAndUpdate missing the datePath when the field has one', async () => {
+      const Doc = addPlugin(buildSchema({ txDate: Date }), {
+        fields: [
+          { sourcePath: 'price', currencyPath: 'currency', datePath: 'txDate', targetPath: 'result', toCurrency: 'EUR' },
+        ],
+      });
+      const created = await new Doc({ price: 5, currency: 'USD', txDate: new Date('2025-01-01') }).save();
+
+      await expect(
+        Doc.findOneAndUpdate({ _id: created._id }, { $set: { price: 50, currency: 'USD' } }),
+      ).rejects.toThrow(/without 'txDate'/);
+    });
+
+    it('should reject a partial $setOnInsert', async () => {
+      const Doc = addPlugin(buildSchema());
+
+      await expect(
+        Doc.updateOne({ price: -1 }, { $setOnInsert: { price: 10 } }, { upsert: true }),
+      ).rejects.toThrow(/\$setOnInsert sets 'price' without 'currency'/);
+    });
+
+    it('should allow updates that do not touch any source field', async () => {
+      const Doc = addPlugin(buildSchema({ name: String }));
+      const created = await new Doc({ price: 5, currency: 'USD' }).save();
+
+      await Doc.updateOne({ _id: created._id }, { $set: { name: 'x' } });
+      const updated = await Doc.findById(created._id).lean() as AnyDoc;
+      expect(updated?.name).to.equal('x');
+      expect(updated?.result.amount).to.equal(10);
+    });
+
+    it('should allow a partial update when skipCurrencyConversion is true', async () => {
+      const Doc = addPlugin(buildSchema());
+      const created = await new Doc({ price: 5, currency: 'USD' }).save();
+
+      await Doc.updateOne(
+        { _id: created._id },
+        { $set: { price: 50 } },
+        { skipCurrencyConversion: true } as never,
+      );
+      const updated = await Doc.findById(created._id).lean() as AnyDoc;
+      expect(updated?.price).to.equal(50);
+    });
+  });
+
   // ── nested paths ─────────────────────────────────────────────────────────
 
   describe('nested paths', () => {
