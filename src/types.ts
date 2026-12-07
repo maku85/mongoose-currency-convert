@@ -20,6 +20,13 @@ export interface CurrencyPluginOptions {
   /** Maximum number of concurrent `getRate` calls. Defaults to `5`. */
   concurrency?: number;
   rateValidation?: { min?: number; max?: number };
+  /** Receives warnings and errors. Defaults to `console`. */
+  logger?: CurrencyPluginLogger;
+}
+
+export interface CurrencyPluginLogger {
+  warn: (...args: unknown[]) => void;
+  error: (...args: unknown[]) => void;
 }
 
 export interface CurrencyPluginSuccessContext {

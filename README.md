@@ -123,6 +123,7 @@ The target path must point to a schema object with `amount`, `currency`, and `da
 | `dateTransform` | `(date: Date) => Date` | — | Transform the conversion date before passing it to `getRate` |
 | `concurrency` | `number` | `5` | Max parallel `getRate` calls per document |
 | `rateValidation` | `{ min?: number; max?: number }` | — | Reject rates outside this range (throws, triggers `onError`/fallback). `min` defaults to `0` when not specified |
+| `logger` | `{ warn(...args), error(...args) }` | `console` | Receives the plugin's warnings and errors (e.g. pass a pino/winston logger, or no-op functions to silence it) |
 
 ## Caching
 
@@ -281,6 +282,12 @@ await Product.updateOne(
   { skipCurrencyConversion: true },
 );
 ```
+
+## Update queries
+
+On `updateOne`, `updateMany` and `findOneAndUpdate` the plugin reads source fields from `$set` and from top-level fields (an implicit `$set`), with nested or dotted keys (`'price.amount'`), and writes the result into `$set`. `$setOnInsert` is converted separately on upserts.
+
+Conversion only uses values present in the update itself: if an update changes the amount but not the currency, the plugin does not read the stored document and the converted field is left unchanged. Include all source fields in the update to keep it in sync.
 
 ## Currency code validation
 

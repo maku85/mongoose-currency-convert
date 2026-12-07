@@ -10,9 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Mongoose 9 support: peer dependency widened to `>=7.0.0 <10.0.0` ([883c6d2](https://github.com/maku85/mongoose-currency-convert/commit/883c6d2))
+- `logger` option to route warnings and errors (defaults to `console`)
+
+### Fixed
+
+- Update queries with dotted keys in `$set` (e.g. `'price.amount'`) were silently not converted
+- Update queries mixing top-level fields and `$set` were not converted
 
 ### Changed
 
+- Update middleware writes converted values into `$set` instead of the top level of the update
 - Update middleware no longer uses the `next()` callback (removed in Mongoose 9); errors are thrown instead ([883c6d2](https://github.com/maku85/mongoose-currency-convert/commit/883c6d2))
 - CI now tests against Mongoose 7, 8 and 9 on Node 22, 24 and 26
 

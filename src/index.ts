@@ -14,14 +14,14 @@ import { defaultRound, getNestedValue, isValidCurrencyCode, setNestedValue } fro
  *    cause an immediate `Error` to be thrown when the plugin is registered. These are
  *    programmer errors and must be fixed before the application starts.
  *
- * 2. **Field validation warnings** (`console.warn` + skip): Invalid field configurations
+ * 2. **Field validation warnings** (`logger.warn` + skip): Invalid field configurations
  *    detected at conversion time (missing `targetPath`, invalid currency code, non-numeric
  *    `amount`, invalid date) are logged as warnings and the field is silently skipped.
  *    The document is still saved with the remaining conversions applied.
  *
- * 3. **Rate fetch errors** (`onError` callback or `console.error`): Errors thrown by `getRate`
+ * 3. **Rate fetch errors** (`onError` callback or `logger.error`): Errors thrown by `getRate`
  *    or invalid rates returned by it are passed to the `onError` callback if provided,
- *    otherwise logged via `console.error`. If `fallbackRate` is set it is used instead.
+ *    otherwise logged via `logger.error` (`console` by default). If `fallbackRate` is set it is used instead.
  *    If `rollbackOnError` is `true`, all previously converted fields in that document are
  *    reverted before the save continues.
  */
@@ -39,6 +39,7 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
     dateTransform,
     concurrency = 5,
     rateValidation,
+    logger = console,
   } = options;
 
   if (!fields || !Array.isArray(fields) || fields.length === 0) {
@@ -63,6 +64,15 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
 
   if (options.dateTransform !== undefined && typeof options.dateTransform !== "function") {
     throw new Error('[mongoose-currency-convert] option "dateTransform" must be a function');
+  }
+
+  if (
+    options.logger !== undefined &&
+    (typeof options.logger?.warn !== "function" || typeof options.logger?.error !== "function")
+  ) {
+    throw new Error(
+      '[mongoose-currency-convert] option "logger" must have "warn" and "error" functions',
+    );
   }
 
   const targetPaths = new Set<string>();
@@ -135,14 +145,14 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
       const { sourcePath, currencyPath, datePath, targetPath, toCurrency } = field;
 
       if (!targetPath) {
-        console.warn(
+        logger.warn(
           `[mongoose-currency-convert] WARNING: 'targetPath' is required in field config`,
         );
         continue;
       }
 
       if (!schema.path(`${targetPath}.amount`)) {
-        console.warn(
+        logger.warn(
           `[mongoose-currency-convert] WARNING: targetPath '${targetPath}' does not exist in schema`,
         );
         continue;
@@ -151,7 +161,7 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
       const amount = getNestedValue(doc, sourcePath);
       if (amount == null) continue;
       if (typeof amount !== "number" || Number.isNaN(amount)) {
-        console.warn(
+        logger.warn(
           `[mongoose-currency-convert] WARNING: non-numeric amount at path '${sourcePath}': (${typeof amount})`,
         );
         continue;
@@ -159,14 +169,14 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
 
       const fromCurrency = getNestedValue(doc, currencyPath);
       if (typeof fromCurrency !== "string" || !fromCurrency) {
-        console.warn(
+        logger.warn(
           `[mongoose-currency-convert] Missing or invalid source currency at path: ${currencyPath}`,
         );
         continue;
       }
 
       if (!isValidCurrencyCode(fromCurrency, allowedCurrencyCodes)) {
-        console.warn(`[mongoose-currency-convert] Invalid source currency code: ${fromCurrency}`);
+        logger.warn(`[mongoose-currency-convert] Invalid source currency code: ${fromCurrency}`);
         continue;
       }
 
@@ -181,7 +191,7 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
           ? new Date(dateValue)
           : new Date();
       if (Number.isNaN(conversionDate.getTime())) {
-        console.warn(
+        logger.warn(
           `[mongoose-currency-convert] Invalid date value at path '${datePath}', using current date`,
         );
         conversionDate = new Date();
@@ -193,12 +203,12 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
           if (transformed instanceof Date && !Number.isNaN(transformed.getTime())) {
             conversionDate = transformed;
           } else {
-            console.warn(
+            logger.warn(
               `[mongoose-currency-convert] dateTransform returned an invalid Date for field '${sourcePath}', using original date`,
             );
           }
         } catch (transformErr) {
-          console.warn(
+          logger.warn(
             `[mongoose-currency-convert] dateTransform threw for field '${sourcePath}', using original date:`,
             transformErr,
           );
@@ -226,7 +236,7 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
           try {
             rate = await cache.get(cacheKey);
           } catch (cacheErr) {
-            console.warn("[mongoose-currency-convert] cache.get() failed:", cacheErr);
+            logger.warn("[mongoose-currency-convert] cache.get() failed:", cacheErr);
           }
         }
 
@@ -236,7 +246,7 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
             try {
               await cache.set(cacheKey, rate);
             } catch (cacheErr) {
-              console.warn("[mongoose-currency-convert] cache.set() failed:", cacheErr);
+              logger.warn("[mongoose-currency-convert] cache.set() failed:", cacheErr);
             }
           }
         }
@@ -303,10 +313,10 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
               error: rateResult.error,
             });
           } catch (callbackErr) {
-            console.error("[mongoose-currency-convert] onError callback threw:", callbackErr);
+            logger.error("[mongoose-currency-convert] onError callback threw:", callbackErr);
           }
         } else {
-          console.error(
+          logger.error(
             `[mongoose-currency-convert] Error converting ${sourcePath}:`,
             rateResult.error,
           );
@@ -324,7 +334,7 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
       const rawAmount = Number(amount) * rateResult.rate;
       const roundedAmount = round(rawAmount);
       if (!Number.isFinite(roundedAmount)) {
-        console.warn(
+        logger.warn(
           `[mongoose-currency-convert] WARNING: round() returned a non-finite value for field '${sourcePath}', using unrounded amount`,
         );
       }
@@ -349,7 +359,7 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
             usedFallback: rateResult.usedFallback,
           });
         } catch (callbackErr) {
-          console.error("[mongoose-currency-convert] onSuccess callback threw:", callbackErr);
+          logger.error("[mongoose-currency-convert] onSuccess callback threw:", callbackErr);
         }
       }
     }
@@ -365,30 +375,39 @@ export function currencyConversionPlugin(schema: Schema, options: CurrencyPlugin
     }
   });
 
+  const isObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === "object" && v !== null;
+
+  // Builds a nested view of update fields so dotted keys ('price.amount') resolve like nested ones.
+  function expandUpdatePaths(fields: Record<string, unknown>): Record<string, unknown> {
+    const expanded: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(fields)) {
+      if (!key.startsWith("$")) setNestedValue(expanded, key, value);
+    }
+    return expanded;
+  }
+
   // No `next` callback: Mongoose 9 removed it from pre middleware; async throw works on 7–9.
   async function handleUpdateMiddleware(this: import("mongoose").Query<unknown, unknown>) {
     const queryOptions = this.getOptions() as Record<string, unknown>;
     if (queryOptions.skipCurrencyConversion) return;
 
     const update = this.getUpdate();
-    if (!update) return;
+    // Aggregation pipeline updates are arrays of stages: not supported.
+    if (!isObject(update) || Array.isArray(update)) return;
 
-    const updateAny = update as Record<string, unknown>;
-    let doc: Record<string, unknown>;
-    if (typeof updateAny.$set === "object" && updateAny.$set !== null) {
-      doc = { ...updateAny.$set };
-      await applyCurrencyConversion(doc);
-      updateAny.$set = doc;
-    } else {
-      doc = { ...updateAny };
-      await applyCurrencyConversion(doc);
-      Object.assign(updateAny, doc);
+    // Top-level non-operator keys are an implicit $set in Mongoose: read both together.
+    const set = isObject(update.$set) ? update.$set : {};
+    const conversions = await applyCurrencyConversion(expandUpdatePaths({ ...update, ...set }));
+    if (conversions.size > 0) {
+      update.$set = { ...set, ...Object.fromEntries(conversions) };
     }
 
-    if (typeof updateAny.$setOnInsert === "object" && updateAny.$setOnInsert !== null) {
-      const insertDoc = { ...updateAny.$setOnInsert } as Record<string, unknown>;
-      await applyCurrencyConversion(insertDoc);
-      updateAny.$setOnInsert = insertDoc;
+    if (isObject(update.$setOnInsert)) {
+      const insertConversions = await applyCurrencyConversion(
+        expandUpdatePaths(update.$setOnInsert),
+      );
+      Object.assign(update.$setOnInsert, Object.fromEntries(insertConversions));
     }
   }
 

@@ -438,6 +438,25 @@ describe('currencyConversionPlugin', () => {
       expect(warnings.some((w) => w.includes('does not exist in schema'))).to.be.true;
     });
 
+    it('should send warnings and errors to a custom logger', async () => {
+      const warns: unknown[] = [];
+      const errors: unknown[] = [];
+      const Doc = addPlugin(buildSchema(), {
+        getRate: async () => { throw new Error('boom'); },
+        logger: { warn: (...a) => warns.push(a[0]), error: (...a) => errors.push(a[0]) },
+      });
+
+      await new Doc({ price: 5, currency: 'XYZ' }).save();
+      await new Doc({ price: 5, currency: 'USD' }).save();
+
+      expect(warns).toHaveLength(1);
+      expect(errors).toHaveLength(1);
+    });
+
+    it('should throw if logger lacks warn or error', () => {
+      expect(() => addPlugin(buildSchema(), { logger: { warn: () => {} } as never })).toThrow(/logger/);
+    });
+
     it('should skip conversion when $locals.skipCurrencyConversion is true', async () => {
       const Doc = addPlugin(buildSchema());
       const doc = new Doc({ price: 10, currency: 'USD' });
@@ -883,6 +902,39 @@ describe('currencyConversionPlugin', () => {
       // rollback: result should not have been set
       expect(updated?.result).to.be.undefined;
       expect(updated?.result2).to.be.undefined;
+    });
+
+    it('should convert currency on updateOne with dotted keys in $set', async () => {
+      const schema = new Schema({
+        price: { value: Number, currency: String },
+        priceConverted: { ...RESULT_FIELD },
+      });
+      schema.plugin(currencyConversionPlugin, {
+        fields: [
+          { sourcePath: 'price.value', currencyPath: 'price.currency', targetPath: 'priceConverted', toCurrency: 'EUR' },
+        ],
+        getRate: async () => 2,
+      });
+      const Doc = model(uniqueName(), schema);
+      const created = await new Doc({ price: { value: 5, currency: 'USD' } }).save();
+
+      await Doc.updateOne(
+        { _id: created._id },
+        { $set: { 'price.value': 30, 'price.currency': 'USD' } },
+      );
+      const updated = await Doc.findById(created._id).lean() as AnyDoc;
+
+      expect(updated?.priceConverted.amount).to.equal(60);
+    });
+
+    it('should convert currency on updateOne mixing top-level fields and $set', async () => {
+      const Doc = addPlugin(buildSchema());
+      const created = await new Doc({ price: 5, currency: 'USD' }).save();
+
+      await Doc.updateOne({ _id: created._id }, { price: 7, $set: { currency: 'USD' } });
+      const updated = await Doc.findById(created._id).lean() as AnyDoc;
+
+      expect(updated?.result.amount).to.equal(14);
     });
 
     it('should skip conversion on updateOne when skipCurrencyConversion option is true', async () => {
